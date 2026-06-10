@@ -9,5 +9,7 @@ __pycache__/
 checkpoints/
 *.pt
 
+experiments/logs/
+
 .env
 .env.*
