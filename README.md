@@ -60,6 +60,14 @@ python train_tiny_transformer.py --steps 1500 --batch-size 16
 checkpoints/tiny_transformer.pt
 ```
 
+## 生成文本
+
+训练完成后，可以单独加载 checkpoint 生成文本：
+
+```powershell
+python generate.py --prompt 小明 --max-new-tokens 120
+```
+
 ## 数据
 
 训练文本在：
