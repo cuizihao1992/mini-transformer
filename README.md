@@ -87,3 +87,11 @@ data/tiny_corpus.txt
 - 把 `--n-embd 64` 改成 `--n-embd 32`，看速度和效果变化
 - 往 `data/tiny_corpus.txt` 加更多中文文本，再重新训练
 - 把 `--block-size 64` 改成 `--block-size 32`，理解上下文长度的影响
+
+## 查看张量形状
+
+```powershell
+python trace_shapes.py
+```
+
+配合 `SHAPES.md` 阅读，可以看到一次前向传播中 embedding、attention、feed-forward 和 logits 的形状变化。
