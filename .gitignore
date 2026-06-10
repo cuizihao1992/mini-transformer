@@ -10,6 +10,7 @@ checkpoints/
 *.pt
 
 experiments/logs/
+parameter_view/full_parameter_values.txt
 
 .env
 .env.*

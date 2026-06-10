@@ -111,3 +111,11 @@ python inspect_model.py
 ```
 
 这个命令会按 embedding、Transformer block、输出层统计参数量。
+
+## 对比训练前后参数
+
+```powershell
+python compare_parameters.py
+```
+
+生成 `parameter_view/parameter_compare.html`，在同一个页面里对比初始化参数、训练后参数和变化量。更多说明见 `PARAMETERS.md`。
