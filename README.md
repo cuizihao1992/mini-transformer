@@ -103,3 +103,11 @@ python trace_shapes.py
 ```
 
 配合 `SHAPES.md` 阅读，可以看到一次前向传播中 embedding、attention、feed-forward 和 logits 的形状变化。
+
+## 查看模型参数
+
+```powershell
+python inspect_model.py
+```
+
+这个命令会按 embedding、Transformer block、输出层统计参数量。
