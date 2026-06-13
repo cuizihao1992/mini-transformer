@@ -2,13 +2,18 @@
 
 ## 当前实现状态
 
-本仓库已经实现了一个**最小 OpenAI 兼容接口**：
+本仓库已经实现了一个**OpenAI 兼容接口**：
 
 - `api_server.py`
 - `serving/runtime.py`
+- `GET /`
+- `GET /health`
 - `GET /v1/models`
+- `GET /v1/models/{model}`
 - `POST /v1/chat/completions`
 - `POST /v1/completions`
+- 支持 `Authorization: Bearer <API_KEY>`
+- 支持 `stream: true` 的 SSE 响应格式
 
 启动方式：
 
@@ -27,7 +32,7 @@ Anthropic 兼容接口目前没有实现；建议先使用 OpenAI 兼容方式�
 
 ## 结论先说
 
-这个项目**现在还只是一个本地训练 + 命令行生成**的玩具级字符模型，**没有 HTTP 服务层**，所以其他 Agent 不能直接调用。
+这个项目原本只是一个本地训练 + 命令行生成的玩具级字符模型；现在已经增加了 OpenAI 兼容 HTTP 服务层，其他 Agent 可以通过 OpenAI 风格配置接入。
 
 如果你想让它被别的 Agent 当成“模型服务”来调用，建议按下面顺序做：
 
@@ -72,15 +77,20 @@ Anthropic 兼容接口可以后面再加：
 - `generate.py`：加载 checkpoint 并生成文本
 - `checkpoints/tiny_transformer.pt`：训练后的模型权重
 
-目前缺少的能力：
+目前已经具备的能力：
 
 - HTTP 服务
-- 并发请求处理
 - 统一的推理入口
-- OpenAI / Anthropic 请求格式转换
-- 流式输出（stream）
+- OpenAI `models` / `chat.completions` / `completions` 接口
+- OpenAI 风格 SSE 流式输出格式
+- system / assistant / user 多轮消息转 prompt
+
+仍然缺少或不建议承诺的能力：
+
+- 真正高并发推理
+- Anthropic 请求格式转换
 - 工具调用（tool calling）
-- system / assistant / user 多轮对话格式支持
+- 高质量指令遵循
 
 所以你要做的，本质上是：
 
@@ -375,11 +385,13 @@ Agent 调用时通常需要 `stop` 支持，否则模型可能一直续写。
 
 - 基础文本生成
 - OpenAI chat.completions 兼容
-- 可选 Anthropic messages 兼容
+- OpenAI completions 兼容
 - 非流式返回
+- `stream: true` SSE 流式返回格式
 
 ### 第一版暂不支持
 
+- Anthropic messages 兼容
 - function calling / tool use
 - JSON schema 严格约束输出
 - embeddings
@@ -542,7 +554,7 @@ curl http://127.0.0.1:8000/v1/messages \
 
 ## 我的建议
 
-对于这个仓库，**最合理的路线是：先做 OpenAI 兼容接口，不要一开始就同时追求完整 Anthropic 兼容、流式输出、工具调用。**
+对于这个仓库，**最合理的路线是：先做好 OpenAI 兼容接口，不要一开始就同时追求完整 Anthropic 兼容和工具调用。**
 
 原因很简单：
 

@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import json
 import os
 import time
 import uuid
 from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from serving.runtime import TinyTransformerRuntime
@@ -16,6 +19,13 @@ CHECKPOINT_PATH = os.getenv("CHECKPOINT_PATH", "checkpoints/tiny_transformer.pt"
 API_KEY = os.getenv("API_KEY", "")
 
 app = FastAPI(title="Mini Transformer OpenAI-Compatible API")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 runtime: TinyTransformerRuntime | None = None
 
 
@@ -100,10 +110,35 @@ def usage(prompt_chars: int, completion_chars: int) -> dict[str, int]:
     }
 
 
+def sse(data: dict[str, Any] | str) -> str:
+    if isinstance(data, str):
+        return f"data: {data}\n\n"
+    return f"data: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+def openai_error(message: str, status_code: int = 400) -> HTTPException:
+    return HTTPException(
+        status_code=status_code,
+        detail={
+            "error": {
+                "message": message,
+                "type": "invalid_request_error",
+                "param": None,
+                "code": None,
+            }
+        },
+    )
+
+
 @app.on_event("startup")
 def startup() -> None:
     global runtime
     runtime = TinyTransformerRuntime(CHECKPOINT_PATH)
+
+
+@app.get("/")
+def root() -> dict[str, str]:
+    return {"status": "ok", "model": MODEL_ID, "api": "openai-compatible"}
 
 
 @app.get("/health")
@@ -111,30 +146,34 @@ def health() -> dict[str, str]:
     return {"status": "ok", "model": MODEL_ID}
 
 
-@app.get("/v1/models", dependencies=[Depends(check_auth)])
-def list_models() -> dict[str, Any]:
+def model_info() -> dict[str, Any]:
     return {
-        "object": "list",
-        "data": [
-            {
-                "id": MODEL_ID,
-                "object": "model",
-                "created": 0,
-                "owned_by": "mini-transformer",
-            }
-        ],
+        "id": MODEL_ID,
+        "object": "model",
+        "created": 0,
+        "owned_by": "mini-transformer",
     }
 
 
-@app.post("/v1/chat/completions", dependencies=[Depends(check_auth)])
+@app.get("/v1/models", dependencies=[Depends(check_auth)])
+def list_models() -> dict[str, Any]:
+    return {"object": "list", "data": [model_info()]}
+
+
+@app.get("/v1/models/{model_id}", dependencies=[Depends(check_auth)])
+def retrieve_model(model_id: str) -> dict[str, Any]:
+    if model_id != MODEL_ID:
+        raise openai_error(f"Unknown model: {model_id}", status_code=404)
+    return model_info()
+
+
+@app.post("/v1/chat/completions", dependencies=[Depends(check_auth)], response_model=None)
 def chat_completions(
     request: ChatCompletionRequest,
     rt: TinyTransformerRuntime = Depends(get_runtime),
-) -> dict[str, Any]:
-    if request.stream:
-        raise HTTPException(status_code=400, detail="stream=true is not supported yet")
+):
     if request.model != MODEL_ID:
-        raise HTTPException(status_code=404, detail=f"Unknown model: {request.model}")
+        raise openai_error(f"Unknown model: {request.model}", status_code=404)
 
     max_tokens = request.max_completion_tokens or request.max_tokens or 120
     prompt = messages_to_prompt(request.messages)
@@ -145,10 +184,53 @@ def chat_completions(
         stop=request.stop,
     )
 
+    completion_id = f"chatcmpl-{uuid.uuid4().hex}"
+    created = int(time.time())
+
+    if request.stream:
+        def event_stream():
+            yield sse(
+                {
+                    "id": completion_id,
+                    "object": "chat.completion.chunk",
+                    "created": created,
+                    "model": MODEL_ID,
+                    "choices": [
+                        {"index": 0, "delta": {"role": "assistant"}, "finish_reason": None}
+                    ],
+                }
+            )
+            for ch in result["text"]:
+                yield sse(
+                    {
+                        "id": completion_id,
+                        "object": "chat.completion.chunk",
+                        "created": created,
+                        "model": MODEL_ID,
+                        "choices": [
+                            {"index": 0, "delta": {"content": ch}, "finish_reason": None}
+                        ],
+                    }
+                )
+            yield sse(
+                {
+                    "id": completion_id,
+                    "object": "chat.completion.chunk",
+                    "created": created,
+                    "model": MODEL_ID,
+                    "choices": [
+                        {"index": 0, "delta": {}, "finish_reason": result["finish_reason"]}
+                    ],
+                }
+            )
+            yield sse("[DONE]")
+
+        return StreamingResponse(event_stream(), media_type="text/event-stream")
+
     return {
-        "id": f"chatcmpl-{uuid.uuid4().hex}",
+        "id": completion_id,
         "object": "chat.completion",
-        "created": int(time.time()),
+        "created": created,
         "model": MODEL_ID,
         "choices": [
             {
@@ -164,15 +246,13 @@ def chat_completions(
     }
 
 
-@app.post("/v1/completions", dependencies=[Depends(check_auth)])
+@app.post("/v1/completions", dependencies=[Depends(check_auth)], response_model=None)
 def completions(
     request: CompletionRequest,
     rt: TinyTransformerRuntime = Depends(get_runtime),
-) -> dict[str, Any]:
-    if request.stream:
-        raise HTTPException(status_code=400, detail="stream=true is not supported yet")
+):
     if request.model != MODEL_ID:
-        raise HTTPException(status_code=404, detail=f"Unknown model: {request.model}")
+        raise openai_error(f"Unknown model: {request.model}", status_code=404)
 
     prompt = request.prompt[0] if isinstance(request.prompt, list) else request.prompt
     result = rt.generate_text(
@@ -182,10 +262,52 @@ def completions(
         stop=request.stop,
     )
 
+    completion_id = f"cmpl-{uuid.uuid4().hex}"
+    created = int(time.time())
+
+    if request.stream:
+        def event_stream():
+            for ch in result["text"]:
+                yield sse(
+                    {
+                        "id": completion_id,
+                        "object": "text_completion",
+                        "created": created,
+                        "model": MODEL_ID,
+                        "choices": [
+                            {
+                                "text": ch,
+                                "index": 0,
+                                "logprobs": None,
+                                "finish_reason": None,
+                            }
+                        ],
+                    }
+                )
+            yield sse(
+                {
+                    "id": completion_id,
+                    "object": "text_completion",
+                    "created": created,
+                    "model": MODEL_ID,
+                    "choices": [
+                        {
+                            "text": "",
+                            "index": 0,
+                            "logprobs": None,
+                            "finish_reason": result["finish_reason"],
+                        }
+                    ],
+                }
+            )
+            yield sse("[DONE]")
+
+        return StreamingResponse(event_stream(), media_type="text/event-stream")
+
     return {
-        "id": f"cmpl-{uuid.uuid4().hex}",
+        "id": completion_id,
         "object": "text_completion",
-        "created": int(time.time()),
+        "created": created,
         "model": MODEL_ID,
         "choices": [
             {

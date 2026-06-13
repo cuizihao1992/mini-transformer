@@ -122,7 +122,7 @@ python compare_parameters.py
 
 ## 让其他 Agent 调用这个模型
 
-本项目已提供一个最小 OpenAI 兼容 API 服务，方便其他 Agent 通过 `base_url + api_key + model` 调用。
+本项目已提供一个 OpenAI 兼容 API 服务，方便其他 Agent 通过 `base_url + api_key + model` 调用。支持非流式返回和 `stream: true` SSE 流式返回格式。
 
 ```powershell
 $env:API_KEY="my-local-key"
