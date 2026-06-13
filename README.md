@@ -119,3 +119,22 @@ python compare_parameters.py
 ```
 
 生成 `parameter_view/parameter_compare.html`，在同一个页面里对比初始化参数、训练后参数和变化量。更多说明见 `PARAMETERS.md`。
+
+## 让其他 Agent 调用这个模型
+
+本项目已提供一个最小 OpenAI 兼容 API 服务，方便其他 Agent 通过 `base_url + api_key + model` 调用。
+
+```powershell
+$env:API_KEY="my-local-key"
+python api_server.py
+```
+
+Agent 配置：
+
+- `base_url`: `http://127.0.0.1:8000/v1`
+- `api_key`: `my-local-key`
+- `model`: `tiny-transformer-local`
+
+更多设计说明与限制见：
+
+- `API_SERVING.md`
